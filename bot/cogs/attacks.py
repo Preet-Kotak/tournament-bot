@@ -11,7 +11,6 @@ from bot.utils.embeds import success_embed, error_embed, admin_log_embed
 from bot.utils.discord_utils import player_link
 from bot.utils.constants import DISTRICT_NAMES, resolve_district
 from bot.utils.autocomplete import (
-from bot.utils.tournament_checks import tournament_admin_only
     district_autocomplete,
     team_autocomplete,
     active_match_autocomplete,
