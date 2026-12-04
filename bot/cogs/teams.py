@@ -530,24 +530,42 @@ class Teams(commands.Cog):
 
         await interaction.followup.send(embed=success_embed("Logos Refreshed", result_msg))
 
-    @app_commands.command(name="delete-team", description="Delete a team and its roles completely (Admin only).")
+    @app_commands.command(name="delete-team", description="Delete a team and its roles completely (Tournament Admin only).")
     @app_commands.autocomplete(team_name=team_autocomplete)
-    @is_admin()
+    @tournament_admin_only()
     async def delete_team(self, interaction: discord.Interaction, team_name: str):
         await interaction.response.defer(ephemeral=True)
         
+        # Get active tournament
+        tournament = await get_active_tournament()
+        if not tournament:
+            await interaction.followup.send(embed=error_embed("No Active Tournament", "There is no active tournament."))
+            return
+        
         async with connection.pool.acquire() as conn:
-            team = await conn.fetchrow("SELECT * FROM teams WHERE name = $1", team_name)
+            team = await conn.fetchrow(
+                "SELECT * FROM teams WHERE name = $1 AND tournament_id = $2", 
+                team_name, tournament['id']
+            )
             
             if not team:
-                await interaction.followup.send(embed=error_embed("Not Found", f"Team '{team_name}' does not exist."))
+                await interaction.followup.send(embed=error_embed("Not Found", f"Team '{team_name}' does not exist in this tournament."))
                 return
 
             guild = interaction.guild
             
             member_rows = await conn.fetch("SELECT user_id FROM team_members WHERE team_id = $1", team['id'])
             member_ids = [row['user_id'] for row in member_rows]
-            participant_role = guild.get_role(PARTICIPANT_ROLE_ID)
+            participant_role = guild.get_role(tournament['participant_role_id']) if tournament['participant_role_id'] else None
+
+            # Delete team channel if exists
+            if team['channel_id']:
+                channel = guild.get_channel(team['channel_id'])
+                if channel:
+                    try:
+                        await channel.delete(reason=f"Team {team_name} deleted")
+                    except discord.HTTPException:
+                        log.warning(f"Failed to delete channel for team {team_name}")
 
             # Remove team role
             team_role = guild.get_role(team['team_role_id'])
@@ -560,12 +578,12 @@ class Teams(commands.Cog):
             # DB Deletion (Cascade handles team_members)
             await conn.execute("DELETE FROM teams WHERE id = $1", team['id'])
 
-            # Remove participant role from members who are no longer on any team
+            # Remove participant role from members who are no longer on any team IN THIS TOURNAMENT
             if participant_role:
                 for user_id in member_ids:
                     still_on_team = await conn.fetchval(
-                        "SELECT EXISTS(SELECT 1 FROM team_members WHERE user_id = $1)",
-                        user_id
+                        "SELECT EXISTS(SELECT 1 FROM team_members tm JOIN teams t ON tm.team_id = t.id WHERE tm.user_id = $1 AND t.tournament_id = $2)",
+                        user_id, tournament['id']
                     )
                     if not still_on_team:
                         member = guild.get_member(user_id)

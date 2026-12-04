@@ -41,7 +41,12 @@ async def team_autocomplete(interaction: discord.Interaction, current: str) -> l
             if _team_cache is None or _team_cache_expiry is None or now > _team_cache_expiry:
                 async with connection.pool.acquire() as conn:
                     rows = await conn.fetch(
-                        "SELECT name FROM teams WHERE is_approved = TRUE ORDER BY name"
+                        """SELECT name FROM teams 
+                        WHERE is_approved = TRUE 
+                        AND tournament_id IN (
+                            SELECT id FROM tournaments WHERE status IN ('setup', 'registration', 'active')
+                        )
+                        ORDER BY name"""
                     )
                 _team_cache = [r["name"] for r in rows]
                 _team_cache_expiry = now + timedelta(seconds=CACHE_TTL)
