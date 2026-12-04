@@ -6,10 +6,12 @@ from typing import Optional
 
 import bot.db.connection as connection
 from bot.utils.checks import is_admin
+from bot.utils.tournament_checks import tournament_admin_only
 from bot.utils.embeds import success_embed, error_embed, admin_log_embed
 from bot.utils.discord_utils import player_link
 from bot.utils.constants import DISTRICT_NAMES, resolve_district
 from bot.utils.autocomplete import (
+from bot.utils.tournament_checks import tournament_admin_only
     district_autocomplete,
     team_autocomplete,
     active_match_autocomplete,
@@ -235,7 +237,7 @@ class Attacks(commands.Cog):
         attack2_percent="Percent after attack 2 (0-100)",
         attacker2="Player who did attack 2 (defaults to attacker1)",
     )
-    @is_admin()
+    @tournament_admin_only()
     async def log_attack(
         self,
         interaction: discord.Interaction,
@@ -372,7 +374,7 @@ class Attacks(commands.Cog):
         district="The district name",
         team="The attacking team",
     )
-    @is_admin()
+    @tournament_admin_only()
     async def edit_attack(self, interaction: discord.Interaction, match: int, district: str, team: str):
         district_num = _resolve_district(district)
         if district_num is None:
@@ -428,7 +430,7 @@ class Attacks(commands.Cog):
         attack_number="Attack number (1 or 2)",
         new_attacker="The new attacker",
     )
-    @is_admin()
+    @tournament_admin_only()
     async def edit_attacker(
         self,
         interaction: discord.Interaction,

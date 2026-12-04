@@ -276,9 +276,9 @@ class Teams(commands.Cog):
             msg = "Logo Updated" if was_replaced else "Logo Added"
             await interaction.followup.send(embed=success_embed(msg, "Your team logo has been updated successfully."))
 
-    @app_commands.command(name="admin-add-logo", description="Upload or replace a logo for any approved team (Admin only).")
+    @app_commands.command(name="admin-add-logo", description="Upload or replace a logo for any approved team (Tournament Admin only).")
     @app_commands.autocomplete(team_name=team_autocomplete)
-    @is_admin()
+    @tournament_admin_only()
     async def admin_add_logo(self, interaction: discord.Interaction, team_name: str, logo: discord.Attachment, announce_message_id: Optional[str] = None):
         await interaction.response.defer(ephemeral=True)
 
@@ -423,9 +423,9 @@ class Teams(commands.Cog):
                 log.error(f"Error approving team: {e}")
                 await interaction.followup.send(embed=error_embed("Error", "An unexpected error occurred while approving the team."))
 
-    @app_commands.command(name="announce-team", description="Announce an approved team in the announcements channel (Admin only).")
+    @app_commands.command(name="announce-team", description="Announce an approved team in the announcements channel (Tournament Admin only).")
     @app_commands.autocomplete(team_name=team_autocomplete)
-    @is_admin()
+    @tournament_admin_only()
     async def announce_team(self, interaction: discord.Interaction, team_name: str):
         await interaction.response.defer(ephemeral=True)
         await self.process_team_announcement(interaction, team_name)
@@ -595,9 +595,9 @@ class Teams(commands.Cog):
 
             await interaction.followup.send(embed=success_embed("Team Deleted", f"Team '{team_name}' has been deleted completely."))
 
-    @app_commands.command(name="edit-team", description="Change a team's name or its entire roster (Admin only).")
+    @app_commands.command(name="edit-team", description="Change a team's name or its entire roster (Tournament Admin only).")
     @app_commands.autocomplete(team_name=team_autocomplete)
-    @is_admin()
+    @tournament_admin_only()
     async def edit_team(
         self,
         interaction: discord.Interaction,

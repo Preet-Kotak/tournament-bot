@@ -19,6 +19,7 @@ from bot.utils.embeds import (
 from bot.utils.constants import DISTRICT_NAMES, get_district_from_link
 from bot.utils.autocomplete import team_autocomplete, pending_or_scheduled_match_autocomplete
 from bot.utils.cloudinary_utils import init_cloudinary, upload_to_cloudinary
+from bot.utils.tournament_checks import tournament_admin_only
 from bot.config import ADMIN_IDS, ADMIN_LOG_CHANNEL_ID, LOGO_STORAGE_CHANNEL_ID
 
 log = logging.getLogger(__name__)
@@ -587,7 +588,7 @@ class Bases(commands.Cog):
 
     @app_commands.command(name="send-bases", description="Publicly post a team's base screenshots for a match (Admin only).")
     @app_commands.autocomplete(match_id=pending_or_scheduled_match_autocomplete, team=team_autocomplete)
-    @is_admin()
+    @tournament_admin_only()
     async def send_bases(self, interaction: discord.Interaction, match_id: int, team: str):
         await interaction.response.defer()
 
@@ -687,7 +688,7 @@ class Bases(commands.Cog):
     @app_commands.command(name="remind-bases", description="Check all pending/scheduled matches and remind teams with missing bases (Admin only).")
     @app_commands.describe(team="(Optional) Select a specific team to remind. If not specified, all teams will be checked.")
     @app_commands.autocomplete(team=team_autocomplete)
-    @is_admin()
+    @tournament_admin_only()
     async def remind_bases(self, interaction: discord.Interaction, team: Optional[str] = None):
         await interaction.response.defer(ephemeral=False)
 
@@ -793,7 +794,7 @@ class Bases(commands.Cog):
     @app_commands.command(name="reset-base-reminder", description="Reset the automatic reminder status for a match (Admin only).")
     @app_commands.describe(match_id="The match ID to reset the reminder status for")
     @app_commands.autocomplete(match_id=pending_or_scheduled_match_autocomplete)
-    @is_admin()
+    @tournament_admin_only()
     async def reset_base_reminder(self, interaction: discord.Interaction, match_id: int):
         """Reset the reminder-sent flag so automatic reminders can be sent again for this match."""
         await interaction.response.defer(ephemeral=True)
