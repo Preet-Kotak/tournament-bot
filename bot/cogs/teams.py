@@ -181,9 +181,10 @@ class Teams(commands.Cog):
                         records=member_records
                     )
 
-                # Send Admin Log
-                if ADMIN_LOG_CHANNEL_ID:
-                    log_channel = guild.get_channel(ADMIN_LOG_CHANNEL_ID)
+                # Send Admin Log to tournament's admin log channel
+                admin_log_channel_id = tournament.get('admin_log_channel_id') or ADMIN_LOG_CHANNEL_ID
+                if admin_log_channel_id:
+                    log_channel = guild.get_channel(admin_log_channel_id)
                     if log_channel:
                         member_tags = ", ".join([player_link(m.id, m.display_name) for m in members])
                         embed = admin_log_embed(
