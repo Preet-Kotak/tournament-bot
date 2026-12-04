@@ -224,7 +224,7 @@ class Teams(commands.Cog):
             # Find the user's team
             record = await conn.fetchrow(
                 """
-                SELECT t.id, t.name 
+                SELECT t.id, t.name, t.tournament_id
                 FROM teams t 
                 JOIN team_members tm ON t.id = tm.team_id 
                 WHERE tm.user_id = $1 AND tm.role IN ('leader', 'sudo')
@@ -238,6 +238,7 @@ class Teams(commands.Cog):
                 
             team_id = record['id']
             team_name = record['name']
+            tournament_id = record['tournament_id']
             
             # Check if replacing old logo
             old_logo = await conn.fetchval("SELECT logo_url FROM teams WHERE id = $1", team_id)
@@ -245,7 +246,7 @@ class Teams(commands.Cog):
 
             # Download image bytes and re-upload to storage channel for a permanent URL
             permanent_url = logo.url  # fallback if storage channel isn't configured
-            storage_channel = await get_tournament_logo_storage_channel(tournament['id'], interaction.guild)
+            storage_channel = await get_tournament_logo_storage_channel(tournament_id, interaction.guild)
             if storage_channel:
                 try:
                     async with aiohttp.ClientSession() as session:
@@ -264,7 +265,7 @@ class Teams(commands.Cog):
             await conn.execute("UPDATE teams SET logo_url = $1 WHERE id = $2", permanent_url, team_id)
 
             # Send Admin Log to tournament-specific channel
-            log_channel = await get_tournament_admin_log_channel(tournament['id'], interaction.guild)
+            log_channel = await get_tournament_admin_log_channel(tournament_id, interaction.guild)
             if log_channel:
                 action = "Logo Updated" if was_replaced else "Team Logo Uploaded"
                 embed = admin_log_embed(action, f"Team: **{team_name}**")
