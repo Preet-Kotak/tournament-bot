@@ -445,14 +445,17 @@ class Teams(commands.Cog):
 
             members = await conn.fetch("SELECT user_id FROM team_members WHERE team_id = $1", team['id'])
             member_tags = " ".join([f"<@{m['user_id']}>" for m in members])
-
-        if not APPROVE_ANNOUNCE_CHANNEL_ID:
-            await interaction.followup.send(embed=error_embed("No Channel", "Announcement channel is not configured."))
-            return
-
-        announce_channel = interaction.guild.get_channel(APPROVE_ANNOUNCE_CHANNEL_ID)
+        
+        # Get tournament-specific admin log channel (for announcements)
+        from bot.utils.tournament_checks import get_tournament_admin_log_channel
+        announce_channel = await get_tournament_admin_log_channel(team['tournament_id'], interaction.guild)
+        
+        # Fallback to global announcement channel if tournament doesn't have one
+        if not announce_channel and APPROVE_ANNOUNCE_CHANNEL_ID:
+            announce_channel = interaction.guild.get_channel(APPROVE_ANNOUNCE_CHANNEL_ID)
+        
         if not announce_channel:
-            await interaction.followup.send(embed=error_embed("Not Found", "Could not find the announcement channel."))
+            await interaction.followup.send(embed=error_embed("No Channel", "Announcement channel is not configured."))
             return
 
         await announce_channel.send(content=member_tags, embed=team_announce_embed(team_name, team['logo_url']))

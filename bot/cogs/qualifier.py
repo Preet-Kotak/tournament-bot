@@ -32,8 +32,8 @@ async def is_qualifier_public_enabled() -> bool:
 def qualifier_access_check():
     """Decorator that checks if command should be admin-only or public."""
     async def predicate(interaction: discord.Interaction) -> bool:
-        from bot.config import ADMIN_IDS
         from bot.utils.checks import NotAdmin
+        from bot.utils.tournament_checks import get_active_tournament, is_tournament_admin
         
         # Check if public commands are enabled
         public_enabled = await is_qualifier_public_enabled()
@@ -42,10 +42,16 @@ def qualifier_access_check():
             # Public mode - allow everyone
             return True
         else:
-            # Admin-only mode - check admin status
-            if interaction.user.id in ADMIN_IDS:
+            # Admin-only mode - check if user is admin of active tournament
+            tournament = await get_active_tournament()
+            if not tournament:
+                raise NotAdmin("No active tournament.")
+            
+            # Check if user is tournament admin
+            if await is_tournament_admin(interaction.user.id, tournament['id']):
                 return True
-            raise NotAdmin()
+            
+            raise NotAdmin("Only tournament admins can view qualifier scores when public access is disabled.")
     
     return app_commands.check(predicate)
 
@@ -516,11 +522,11 @@ class Qualifier(commands.Cog):
 
     @app_commands.command(
         name="qualifier-toggle-public",
-        description="Toggle qualifier commands between admin-only and public access (Admin only)."
+        description="Toggle qualifier commands between admin-only and public access (Tournament Admin only)."
     )
     @app_commands.autocomplete(enabled=bool_autocomplete)
     @app_commands.describe(enabled="true to make commands public, false to make them admin-only")
-    @is_admin()
+    @tournament_admin_only()
     async def qualifier_toggle_public(self, interaction: discord.Interaction, enabled: str):
         # Validate input
         enabled_lower = enabled.lower()
