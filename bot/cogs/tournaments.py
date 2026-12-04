@@ -162,24 +162,36 @@ class TournamentCreateModal(discord.ui.Modal, title="Create Tournament"):
                 reason=f"Tournament admin role for {self.name.value}"
             )
             
-            # Create tournament category
-            category = await guild.create_category(
-                name=f"{self.name.value}",
-                reason=f"Category for tournament {self.name.value}"
+            # Create main tournament category (for admin channels)
+            main_category = await guild.create_category(
+                name=f"🏆 {self.name.value}",
+                reason=f"Main category for tournament {self.name.value}"
             )
             
-            # Create admin log channel in the category
+            # Create teams category
+            teams_category = await guild.create_category(
+                name=f"{initials} - Teams",
+                reason=f"Team channels category for tournament {self.name.value}"
+            )
+            
+            # Create matches category
+            matches_category = await guild.create_category(
+                name=f"{initials} - Matches",
+                reason=f"Match channels category for tournament {self.name.value}"
+            )
+            
+            # Create admin log channel in the main category
             admin_log_channel = await guild.create_text_channel(
                 name=f"{initials.lower()}-admin-log",
-                category=category,
+                category=main_category,
                 reason=f"Admin log channel for {self.name.value}"
             )
             
-            # Create logo storage channel in the category
+            # Create logo storage channel in the main category
             logo_storage_channel = await guild.create_text_channel(
-                name=f"{initials.lower()}-logo-storage",
-                category=category,
-                reason=f"Logo storage channel for {self.name.value}"
+                name=f"{initials.lower()}-images",
+                category=main_category,
+                reason=f"Images storage channel for {self.name.value}"
             )
             
             # Set permissions for admin channels (only admins can see)
@@ -194,33 +206,26 @@ class TournamentCreateModal(discord.ui.Modal, title="Create Tournament"):
                 tournament_id = await conn.fetchval(
                     """
                     INSERT INTO tournaments 
-                    (name, initials, participant_role_id, admin_role_id, team_channel_category_id,
+                    (name, initials, participant_role_id, admin_role_id, 
+                     main_category_id, team_channel_category_id, match_category_id,
                      admin_log_channel_id, logo_storage_channel_id,
                      created_by, description, host_accounts, status)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'setup')
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'setup')
                     RETURNING id
                     """,
                     self.name.value.strip(),
                     initials,
                     participant_role.id,
                     admin_role.id,
-                    category.id,
+                    main_category.id,
+                    teams_category.id,
+                    matches_category.id,
                     admin_log_channel.id,
                     logo_storage_channel.id,
                     interaction.user.id,
                     self.description.value.strip() if self.description.value else None,
                     self.host_accounts.value.strip() if self.host_accounts.value else None
                 )
-                
-                # Add creator as first tournament admin (only if not already super admin)
-                # Super admins don't need to be in tournament_admins table
-                is_super = await conn.fetchval(
-                    "SELECT EXISTS(SELECT 1 FROM super_admins WHERE user_id = $1)",
-                    interaction.user.id
-                )
-                
-                if not is_super:
-                    await add_tournament_admin(tournament_id, interaction.user.id, interaction.user.id)
             
             # Assign admin role to creator
             member = guild.get_member(interaction.user.id)
@@ -237,9 +242,13 @@ class TournamentCreateModal(discord.ui.Modal, title="Create Tournament"):
                     f"**{self.name.value}** (`{initials}`)\n"
                     f"Created by: {interaction.user.mention}\n"
                     f"Status: Setup\n\n"
-                    f"Roles:\n"
+                    f"**Roles:**\n"
                     f"• Participant: {participant_role.mention}\n"
                     f"• Admin: {admin_role.mention}\n\n"
+                    f"**Categories:**\n"
+                    f"• Main: {main_category.mention}\n"
+                    f"• Teams: {teams_category.mention}\n"
+                    f"• Matches: {matches_category.mention}\n\n"
                     f"Use `/tournament-configure` to set up districts and qualifiers.",
                     color=discord.Color.green()
                 )
@@ -252,11 +261,15 @@ class TournamentCreateModal(discord.ui.Modal, title="Create Tournament"):
                 "Tournament Created Successfully",
                 f"**{self.name.value}** (`{initials}`)\n\n"
                 f"✅ Participant Role: {participant_role.mention}\n"
-                f"✅ Admin Role: {admin_role.mention}\n"
-                f"✅ Tournament Category: {category.mention}\n"
+                f"✅ Admin Role: {admin_role.mention}\n\n"
+                f"**Categories Created:**\n"
+                f"✅ Main: {main_category.mention}\n"
+                f"✅ Teams: {teams_category.mention}\n"
+                f"✅ Matches: {matches_category.mention}\n\n"
+                f"**Admin Channels:**\n"
                 f"✅ Admin Log: {admin_log_channel.mention}\n"
-                f"✅ Logo Storage: {logo_storage_channel.mention}\n"
-                f"✅ You have been assigned as the first admin\n\n"
+                f"✅ Images: {logo_storage_channel.mention}\n\n"
+                f"✅ You have been assigned the admin role\n\n"
                 f"**Next Steps:**\n"
                 f"1. Use `/tournament-configure` to set up districts and qualifiers\n"
                 f"2. Use `/tournament-add-admin` to assign additional admins\n"
@@ -298,8 +311,8 @@ class TournamentConfigureModal(discord.ui.Modal, title="Configure Tournament"):
     )
     
     qualifier_districts = discord.ui.TextInput(
-        label="Qualifier Districts (comma-separated 0-5)",
-        placeholder="e.g., 0,1,2,3,4,5 or leave empty if no qualifiers",
+        label="Qualifier Districts (comma-separated 0-8)",
+        placeholder="e.g., 0,1,2,3,4,5 (any 6 districts from 0-8)",
         default="0,1,2,3,4,5",
         max_length=30,
         required=False
@@ -338,8 +351,16 @@ class TournamentConfigureModal(discord.ui.Modal, title="Configure Tournament"):
             if has_qual and self.qualifier_districts.value.strip():
                 for d in self.qualifier_districts.value.split(','):
                     d = d.strip()
-                    if d.isdigit() and 0 <= int(d) <= 5:
+                    if d.isdigit() and 0 <= int(d) <= 8:
                         qualifier_districts.append(int(d))
+                
+                # Validate: should have exactly 6 qualifier districts
+                if len(qualifier_districts) != 6:
+                    await interaction.followup.send(
+                        embed=error_embed("Invalid Qualifier Districts", "Please provide exactly 6 qualifier districts (0-8)."),
+                        ephemeral=True
+                    )
+                    return
             
             # Update database
             async with connection.pool.acquire() as conn:

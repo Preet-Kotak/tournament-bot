@@ -169,19 +169,22 @@ class EditAttackModal(discord.ui.Modal, title="Edit Attack Details"):
         )
 
         # Send admin log
-        if ADMIN_LOG_CHANNEL_ID:
-            log_channel = interaction.guild.get_channel(ADMIN_LOG_CHANNEL_ID)
-            if log_channel:
-                async with connection.pool.acquire() as conn:
-                    match_info = await conn.fetchrow(
-                        """SELECT t1.name AS team1, t2.name AS team2
-                        FROM matches m
-                        JOIN teams t1 ON m.team1_id = t1.id
-                        JOIN teams t2 ON m.team2_id = t2.id
-                        WHERE m.id = $1""",
-                        self.match_id
-                    )
-                    
+        async with connection.pool.acquire() as conn:
+            # Get tournament_id from match
+            match_info = await conn.fetchrow(
+                """SELECT m.tournament_id, t1.name AS team1, t2.name AS team2
+                FROM matches m
+                JOIN teams t1 ON m.team1_id = t1.id
+                JOIN teams t2 ON m.team2_id = t2.id
+                WHERE m.id = $1""",
+                self.match_id
+            )
+            
+            if match_info:
+                from bot.utils.tournament_checks import get_tournament_admin_log_channel
+                log_channel = await get_tournament_admin_log_channel(match_info['tournament_id'], interaction.guild)
+                
+                if log_channel:
                     # Get attacker names
                     attacks = await conn.fetch(
                         """SELECT a.attack_num, a.attacker_id
@@ -191,11 +194,11 @@ class EditAttackModal(discord.ui.Modal, title="Edit Attack Details"):
                         self.match_id, self.team_id, self.district
                     )
                 
-                attacker1_id = attacks[0]["attacker_id"] if len(attacks) > 0 else None
-                attacker2_id = attacks[1]["attacker_id"] if len(attacks) > 1 else None
-                
-                attacker1_str = f"<@{attacker1_id}>" if attacker1_id else "Unknown"
-                attacker2_str = f"<@{attacker2_id}>" if attacker2_id else "Unknown"
+                    attacker1_id = attacks[0]["attacker_id"] if len(attacks) > 0 else None
+                    attacker2_id = attacks[1]["attacker_id"] if len(attacks) > 1 else None
+                    
+                    attacker1_str = f"<@{attacker1_id}>" if attacker1_id else "Unknown"
+                    attacker2_str = f"<@{attacker2_id}>" if attacker2_id else "Unknown"
                 
                 log_embed = admin_log_embed(
                     "✏️ Attacks Edited",
@@ -333,29 +336,31 @@ class Attacks(commands.Cog):
         )
 
         # Send admin log
-        if ADMIN_LOG_CHANNEL_ID:
-            log_channel = interaction.guild.get_channel(ADMIN_LOG_CHANNEL_ID)
-            if log_channel:
-                async with connection.pool.acquire() as conn:
-                    match_info = await conn.fetchrow(
-                        """SELECT t1.name AS team1, t2.name AS team2
-                        FROM matches m
-                        JOIN teams t1 ON m.team1_id = t1.id
-                        JOIN teams t2 ON m.team2_id = t2.id
-                        WHERE m.id = $1""",
-                        match
-                    )
+        async with connection.pool.acquire() as conn:
+            match_info = await conn.fetchrow(
+                """SELECT m.tournament_id, t1.name AS team1, t2.name AS team2
+                FROM matches m
+                JOIN teams t1 ON m.team1_id = t1.id
+                JOIN teams t2 ON m.team2_id = t2.id
+                WHERE m.id = $1""",
+                match
+            )
+            
+            if match_info:
+                from bot.utils.tournament_checks import get_tournament_admin_log_channel
+                log_channel = await get_tournament_admin_log_channel(match_info['tournament_id'], interaction.guild)
                 
-                log_embed = admin_log_embed(
-                    "⚔️ Attacks Logged",
-                    f"**Match:** #{match} - {match_info['team1']} vs {match_info['team2']}\n"
-                    f"**Team:** {team}\n"
-                    f"**District:** {district}\n"
-                    f"**Attack 1:** {player_link(attacker1.id, attacker1.display_name)} — {attack1_stars}⭐ {attack1_percent}%\n"
-                    f"**Attack 2:** {player_link(attacker2.id, attacker2.display_name)} — {attack2_stars}⭐ {attack2_percent}%\n"
-                    f"**Logged by:** {interaction.user.mention}"
-                )
-                await log_channel.send(embed=log_embed)
+                if log_channel:
+                    log_embed = admin_log_embed(
+                        "⚔️ Attacks Logged",
+                        f"**Match:** #{match} - {match_info['team1']} vs {match_info['team2']}\n"
+                        f"**Team:** {team}\n"
+                        f"**District:** {district}\n"
+                        f"**Attack 1:** {player_link(attacker1.id, attacker1.display_name)} — {attack1_stars}⭐ {attack1_percent}%\n"
+                        f"**Attack 2:** {player_link(attacker2.id, attacker2.display_name)} — {attack2_stars}⭐ {attack2_percent}%\n"
+                        f"**Logged by:** {interaction.user.mention}"
+                    )
+                    await log_channel.send(embed=log_embed)
 
         from bot.cogs.matches import refresh_match_embed
         await refresh_match_embed(self.bot, match)
@@ -481,34 +486,36 @@ class Attacks(commands.Cog):
         )
 
         # Send admin log
-        if ADMIN_LOG_CHANNEL_ID:
-            log_channel = interaction.guild.get_channel(ADMIN_LOG_CHANNEL_ID)
-            if log_channel:
-                async with connection.pool.acquire() as conn:
-                    match_info = await conn.fetchrow(
-                        """SELECT t1.name AS team1, t2.name AS team2
-                        FROM matches m
-                        JOIN teams t1 ON m.team1_id = t1.id
-                        JOIN teams t2 ON m.team2_id = t2.id
-                        WHERE m.id = $1""",
-                        match
-                    )
-                    
-                    # Get attack details
-                    attack_info = await conn.fetchrow(
-                        """SELECT stars_after, percent_after
-                        FROM attacks
-                        WHERE match_id = $1 AND team_id = $2 AND district = $3 AND attack_num = $4""",
-                        match, team_record["id"], district_num, attack_number
-                    )
+        async with connection.pool.acquire() as conn:
+            match_info = await conn.fetchrow(
+                """SELECT m.tournament_id, t1.name AS team1, t2.name AS team2
+                FROM matches m
+                JOIN teams t1 ON m.team1_id = t1.id
+                JOIN teams t2 ON m.team2_id = t2.id
+                WHERE m.id = $1""",
+                match
+            )
+            
+            if match_info:
+                # Get attack details
+                attack_info = await conn.fetchrow(
+                    """SELECT stars_after, percent_after
+                    FROM attacks
+                    WHERE match_id = $1 AND team_id = $2 AND district = $3 AND attack_num = $4""",
+                    match, team_record["id"], district_num, attack_number
+                )
                 
-                log_embed = admin_log_embed(
-                    "👤 Attacker Changed",
-                    f"**Match:** #{match} - {match_info['team1']} vs {match_info['team2']}\n"
-                    f"**Team:** {team}\n"
-                    f"**District:** {district}\n"
-                    f"**Attack #{attack_number}:** {player_link(new_attacker.id, new_attacker.display_name)} — "
-                    f"{attack_info['stars_after']}⭐ {attack_info['percent_after']}%\n"
+                from bot.utils.tournament_checks import get_tournament_admin_log_channel
+                log_channel = await get_tournament_admin_log_channel(match_info['tournament_id'], interaction.guild)
+                
+                if log_channel:
+                    log_embed = admin_log_embed(
+                        "👤 Attacker Changed",
+                        f"**Match:** #{match} - {match_info['team1']} vs {match_info['team2']}\n"
+                        f"**Team:** {team}\n"
+                        f"**District:** {district}\n"
+                        f"**Attack #{attack_number}:** {player_link(new_attacker.id, new_attacker.display_name)} — "
+                        f"{attack_info['stars_after']}⭐ {attack_info['percent_after']}%\n"
                     f"**Changed by:** {interaction.user.mention}",
                     color=discord.Color.gold()
                 )

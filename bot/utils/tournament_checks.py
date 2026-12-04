@@ -483,6 +483,66 @@ async def remove_tournament_admin(tournament_id: int, user_id: int) -> bool:
         return removed
 
 
+async def get_tournament_admin_log_channel(tournament_id: int, guild: discord.Guild) -> Optional[discord.TextChannel]:
+    """
+    Get the admin log channel for a tournament.
+    Falls back to global ADMIN_LOG_CHANNEL_ID if tournament doesn't have one.
+    
+    Args:
+        tournament_id: Tournament ID
+        guild: Discord guild
+        
+    Returns:
+        discord.TextChannel or None
+    """
+    tournament = await get_tournament_by_id(tournament_id)
+    if not tournament:
+        return None
+    
+    # Try tournament-specific channel first
+    if tournament.get('admin_log_channel_id'):
+        channel = guild.get_channel(tournament['admin_log_channel_id'])
+        if channel:
+            return channel
+    
+    # Fall back to global channel
+    from bot.config import ADMIN_LOG_CHANNEL_ID
+    if ADMIN_LOG_CHANNEL_ID:
+        return guild.get_channel(ADMIN_LOG_CHANNEL_ID)
+    
+    return None
+
+
+async def get_tournament_logo_storage_channel(tournament_id: int, guild: discord.Guild) -> Optional[discord.TextChannel]:
+    """
+    Get the logo storage channel for a tournament.
+    Falls back to global LOGO_STORAGE_CHANNEL_ID if tournament doesn't have one.
+    
+    Args:
+        tournament_id: Tournament ID
+        guild: Discord guild
+        
+    Returns:
+        discord.TextChannel or None
+    """
+    tournament = await get_tournament_by_id(tournament_id)
+    if not tournament:
+        return None
+    
+    # Try tournament-specific channel first
+    if tournament.get('logo_storage_channel_id'):
+        channel = guild.get_channel(tournament['logo_storage_channel_id'])
+        if channel:
+            return channel
+    
+    # Fall back to global channel
+    from bot.config import LOGO_STORAGE_CHANNEL_ID
+    if LOGO_STORAGE_CHANNEL_ID:
+        return guild.get_channel(LOGO_STORAGE_CHANNEL_ID)
+    
+    return None
+
+
 async def get_tournament_admins(tournament_id: int) -> list[int]:
     """
     Get all admin user IDs for a tournament.

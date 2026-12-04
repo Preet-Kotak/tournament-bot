@@ -14,6 +14,8 @@ from bot.utils.tournament_checks import (
     require_active_tournament,
     get_active_tournament,
     get_tournament_by_id,
+    get_tournament_admin_log_channel,
+    get_tournament_logo_storage_channel
 )
 from bot.utils.timezones import display_timezone_offset, normalize_timezone_offset
 from bot.utils.discord_utils import fetch_player_link, player_link
@@ -243,34 +245,32 @@ class Teams(commands.Cog):
 
             # Download image bytes and re-upload to storage channel for a permanent URL
             permanent_url = logo.url  # fallback if storage channel isn't configured
-            if LOGO_STORAGE_CHANNEL_ID:
-                storage_channel = interaction.guild.get_channel(LOGO_STORAGE_CHANNEL_ID)
-                if storage_channel:
-                    try:
-                        async with aiohttp.ClientSession() as session:
-                            async with session.get(logo.url) as resp:
-                                if resp.status == 200:
-                                    image_bytes = await resp.read()
-                        ext = logo.filename.rsplit(".", 1)[-1] if "." in logo.filename else "png"
-                        filename = f"{team_name.lower().replace(' ', '_')}_logo.{ext}"
-                        stored_msg = await storage_channel.send(
-                            file=discord.File(io.BytesIO(image_bytes), filename=filename)
-                        )
-                        permanent_url = stored_msg.attachments[0].url
-                    except Exception as e:
-                        log.warning(f"Failed to store logo in storage channel: {e}")
+            storage_channel = await get_tournament_logo_storage_channel(tournament['id'], interaction.guild)
+            if storage_channel:
+                try:
+                    async with aiohttp.ClientSession() as session:
+                        async with session.get(logo.url) as resp:
+                            if resp.status == 200:
+                                image_bytes = await resp.read()
+                    ext = logo.filename.rsplit(".", 1)[-1] if "." in logo.filename else "png"
+                    filename = f"{team_name.lower().replace(' ', '_')}_logo.{ext}"
+                    stored_msg = await storage_channel.send(
+                        file=discord.File(io.BytesIO(image_bytes), filename=filename)
+                    )
+                    permanent_url = stored_msg.attachments[0].url
+                except Exception as e:
+                    log.warning(f"Failed to store logo in storage channel: {e}")
 
             await conn.execute("UPDATE teams SET logo_url = $1 WHERE id = $2", permanent_url, team_id)
 
-            # Send Admin Log
-            if ADMIN_LOG_CHANNEL_ID:
-                log_channel = interaction.guild.get_channel(ADMIN_LOG_CHANNEL_ID)
-                if log_channel:
-                    action = "Logo Updated" if was_replaced else "Team Logo Uploaded"
-                    embed = admin_log_embed(action, f"Team: **{team_name}**")
-                    embed.set_image(url=logo.url)
-                    view = AnnounceTeamView(self, team_name)
-                    await log_channel.send(embed=embed, view=view)
+            # Send Admin Log to tournament-specific channel
+            log_channel = await get_tournament_admin_log_channel(tournament['id'], interaction.guild)
+            if log_channel:
+                action = "Logo Updated" if was_replaced else "Team Logo Uploaded"
+                embed = admin_log_embed(action, f"Team: **{team_name}**")
+                embed.set_image(url=logo.url)
+                view = AnnounceTeamView(self, team_name)
+                await log_channel.send(embed=embed, view=view)
 
             msg = "Logo Updated" if was_replaced else "Logo Added"
             await interaction.followup.send(embed=success_embed(msg, "Your team logo has been updated successfully."))
@@ -286,44 +286,43 @@ class Teams(commands.Cog):
             return
 
         async with connection.pool.acquire() as conn:
-            record = await conn.fetchrow("SELECT id, name, logo_url FROM teams WHERE name = $1", team_name)
+            record = await conn.fetchrow("SELECT id, name, logo_url, tournament_id FROM teams WHERE name = $1", team_name)
             if not record:
                 await interaction.followup.send(embed=error_embed("Not Found", f"Team '{team_name}' does not exist."))
                 return
 
             team_id = record['id']
             was_replaced = record['logo_url'] is not None
+            tournament_id = record['tournament_id']
 
-            # Re-upload to storage channel for a permanent URL
+            # Re-upload to tournament storage channel for a permanent URL
             permanent_url = logo.url
-            if LOGO_STORAGE_CHANNEL_ID:
-                storage_channel = interaction.guild.get_channel(LOGO_STORAGE_CHANNEL_ID)
-                if storage_channel:
-                    try:
-                        async with aiohttp.ClientSession() as session:
-                            async with session.get(logo.url) as resp:
-                                if resp.status == 200:
-                                    image_bytes = await resp.read()
-                        ext = logo.filename.rsplit(".", 1)[-1] if "." in logo.filename else "png"
-                        filename = f"{team_name.lower().replace(' ', '_')}_logo.{ext}"
-                        stored_msg = await storage_channel.send(
-                            file=discord.File(io.BytesIO(image_bytes), filename=filename)
-                        )
-                        permanent_url = stored_msg.attachments[0].url
-                    except Exception as e:
-                        log.warning(f"Failed to store logo in storage channel: {e}")
+            storage_channel = await get_tournament_logo_storage_channel(tournament_id, interaction.guild)
+            if storage_channel:
+                try:
+                    async with aiohttp.ClientSession() as session:
+                        async with session.get(logo.url) as resp:
+                            if resp.status == 200:
+                                image_bytes = await resp.read()
+                    ext = logo.filename.rsplit(".", 1)[-1] if "." in logo.filename else "png"
+                    filename = f"{team_name.lower().replace(' ', '_')}_logo.{ext}"
+                    stored_msg = await storage_channel.send(
+                        file=discord.File(io.BytesIO(image_bytes), filename=filename)
+                    )
+                    permanent_url = stored_msg.attachments[0].url
+                except Exception as e:
+                    log.warning(f"Failed to store logo in storage channel: {e}")
 
             await conn.execute("UPDATE teams SET logo_url = $1 WHERE id = $2", permanent_url, team_id)
 
-            # Send Admin Log
-            if ADMIN_LOG_CHANNEL_ID:
-                log_channel = interaction.guild.get_channel(ADMIN_LOG_CHANNEL_ID)
-                if log_channel:
-                    action = "Logo Updated (Admin)" if was_replaced else "Team Logo Uploaded (Admin)"
-                    embed = admin_log_embed(action, f"Team: **{team_name}**\nSet by: {player_link(interaction.user.id, interaction.user.display_name)}")
-                    embed.set_image(url=permanent_url)
-                    view = AnnounceTeamView(self, team_name)
-                    await log_channel.send(embed=embed, view=view)
+            # Send Admin Log to tournament-specific channel
+            log_channel = await get_tournament_admin_log_channel(tournament_id, interaction.guild)
+            if log_channel:
+                action = "Logo Updated (Admin)" if was_replaced else "Team Logo Uploaded (Admin)"
+                embed = admin_log_embed(action, f"Team: **{team_name}**\nSet by: {player_link(interaction.user.id, interaction.user.display_name)}")
+                embed.set_image(url=permanent_url)
+                view = AnnounceTeamView(self, team_name)
+                await log_channel.send(embed=embed, view=view)
 
         msg = "Logo Updated" if was_replaced else "Logo Added"
         await interaction.followup.send(embed=success_embed(msg, f"Logo for **{team_name}** has been updated successfully."))
