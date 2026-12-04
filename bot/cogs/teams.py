@@ -89,10 +89,14 @@ class Teams(commands.Cog):
     ):
         await interaction.response.defer(ephemeral=True)
         
-        # Get active tournament
-        tournament = await get_active_tournament()
+        # Get tournament in registration
+        async with connection.pool.acquire() as conn:
+            tournament = await conn.fetchrow(
+                "SELECT * FROM tournaments WHERE status = 'registration' LIMIT 1"
+            )
+        
         if not tournament:
-            await interaction.followup.send(embed=error_embed("No Active Tournament", "There is no active tournament."))
+            await interaction.followup.send(embed=error_embed("No Tournament", "There is no tournament accepting registrations."))
             return
         
         members = [m for m in [member1, member2, member3, member4, member5] if m is not None]

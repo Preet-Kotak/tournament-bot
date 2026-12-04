@@ -307,8 +307,7 @@ def tournament_in_registration():
     Decorator: Tournament must be in registration phase.
     
     This checks that:
-    1. There is an active tournament
-    2. The tournament status is 'registration'
+    1. There is a tournament in registration status
     
     Used for commands like team creation that should only work during registration.
     
@@ -319,13 +318,12 @@ def tournament_in_registration():
             ...
     """
     async def predicate(interaction: discord.Interaction) -> bool:
-        tournament = await get_active_tournament()
-        if not tournament:
-            raise NoActiveTournament("❌ No active tournament.")
-        if tournament['status'] != 'registration':
-            raise TournamentNotInRegistration(
-                f"❌ **{tournament['name']}** is not accepting registrations. Current status: {tournament['status'].title()}"
+        async with connection.pool.acquire() as conn:
+            tournament = await conn.fetchrow(
+                "SELECT * FROM tournaments WHERE status = 'registration' LIMIT 1"
             )
+        if not tournament:
+            raise NoActiveTournament("❌ No tournament is currently accepting registrations.")
         return True
     return app_commands.check(predicate)
 
