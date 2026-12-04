@@ -156,13 +156,17 @@ class QualifierSubmitModal(discord.ui.Modal, title="Qualifier Score Submission")
     async def on_submit(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
 
-        parsed: dict[str, tuple[int, int]] = {}
+        # Use tournament's configured qualifier districts
+        qualifier_districts = self.tournament.get('qualifier_districts') or QUALIFIER_DISTRICTS
+        num_qual_districts = len(qualifier_districts)
+
+        parsed: dict[int, tuple[int, int]] = {}
         lines = [line.strip() for line in self.scores.value.splitlines() if line.strip()]
-        if len(lines) != len(QUALIFIER_DISTRICTS):
+        if len(lines) != num_qual_districts:
             await interaction.followup.send(
                 embed=error_embed(
                     "Invalid Submission",
-                    "Please submit exactly one score line for each qualifier district."
+                    f"Please submit exactly one score line for each of the {num_qual_districts} qualifier districts."
                 ),
                 ephemeral=True,
             )
@@ -173,14 +177,28 @@ class QualifierSubmitModal(discord.ui.Modal, title="Qualifier Score Submission")
                 await interaction.followup.send(
                     embed=error_embed(
                         "Invalid Format",
-                        "Each line must use `District: stars.percent`."
+                        "Each line must use `District: stars.percent` (e.g., 0: 3.100)"
                     ),
                     ephemeral=True,
                 )
                 return
 
-            district, raw_score = [part.strip() for part in line.split(":", 1)]
-            if district not in QUALIFIER_DISTRICTS:
+            district_str, raw_score = [part.strip() for part in line.split(":", 1)]
+            
+            # Parse district as integer
+            try:
+                district = int(district_str)
+            except ValueError:
+                await interaction.followup.send(
+                    embed=error_embed(
+                        "Invalid District",
+                        f"**{district_str}** is not a valid district number."
+                    ),
+                    ephemeral=True,
+                )
+                return
+            
+            if district not in qualifier_districts:
                 await interaction.followup.send(
                     embed=error_embed(
                         "Invalid District",
@@ -357,14 +375,23 @@ class Qualifier(commands.Cog):
     @qualifier_access_check()
     async def qualifier_team_info(self, interaction: discord.Interaction, team: str):
         await interaction.response.defer(ephemeral=False)
+        
+        # Get active tournament
+        tournament = await get_active_tournament()
+        if not tournament:
+            await interaction.followup.send(
+                embed=error_embed("No Active Tournament", "There is no active tournament.")
+            )
+            return
 
         async with connection.pool.acquire() as conn:
             team_row = await conn.fetchrow(
-                "SELECT id, name, logo_url FROM teams WHERE name = $1 AND is_approved = TRUE", team
+                "SELECT id, name, logo_url, tournament_id FROM teams WHERE name = $1 AND is_approved = TRUE AND tournament_id = $2", 
+                team, tournament['id']
             )
             if not team_row:
                 await interaction.followup.send(
-                    embed=error_embed("Not Found", f"Approved team **{team}** not found."),
+                    embed=error_embed("Not Found", f"Approved team **{team}** not found in this tournament."),
                     ephemeral=True,
                 )
                 return
@@ -381,8 +408,8 @@ class Qualifier(commands.Cog):
             )
 
             scores = await conn.fetch(
-                "SELECT district, stars, percent FROM qualifier_scores WHERE team_id = $1",
-                team_row["id"],
+                "SELECT district, stars, percent FROM qualifier_scores WHERE team_id = $1 AND tournament_id = $2",
+                team_row["id"], tournament['id']
             )
 
         score_map = {r["district"]: r for r in scores}
@@ -408,13 +435,14 @@ class Qualifier(commands.Cog):
             inline=False,
         )
 
-        # Scores per district
+        # Scores per district - use tournament's configured qualifier districts
+        qualifier_districts = tournament.get('qualifier_districts') or QUALIFIER_DISTRICTS
         score_lines = []
         total_stars = total_pct = 0
-        for district in QUALIFIER_DISTRICTS:
+        for district in qualifier_districts:
             row = score_map.get(district)
             if row:
-                score_lines.append(f"**{district}** — {row['stars']}⭐ {row['percent']}%")
+                score_lines.append(f"**District {district}** — {row['stars']}⭐ {row['percent']}%")
                 total_stars += row["stars"]
                 total_pct += row["percent"]
             else:
@@ -429,15 +457,24 @@ class Qualifier(commands.Cog):
     # ── /qualifier-district-lb ────────────────────────────────────────────────
 
     @app_commands.command(name="qualifier-district-lb", description="Show team rankings for a qualifier district.")
-    @app_commands.autocomplete(district=qualifier_district_autocomplete)
-    @app_commands.describe(district="The qualifier district to view")
+    @app_commands.describe(district="The qualifier district number (0-8)")
     @qualifier_access_check()
-    async def qualifier_district_lb(self, interaction: discord.Interaction, district: str):
+    async def qualifier_district_lb(self, interaction: discord.Interaction, district: int):
         await interaction.response.defer(ephemeral=False)
-
-        if district not in QUALIFIER_DISTRICTS:
+        
+        # Get active tournament
+        tournament = await get_active_tournament()
+        if not tournament:
             await interaction.followup.send(
-                embed=error_embed("Invalid District", f"**{district}** is not a qualifier district."),
+                embed=error_embed("No Active Tournament", "There is no active tournament.")
+            )
+            return
+        
+        # Validate district is in tournament's qualifier districts
+        qualifier_districts = tournament.get('qualifier_districts') or QUALIFIER_DISTRICTS
+        if district not in qualifier_districts:
+            await interaction.followup.send(
+                embed=error_embed("Invalid District", f"District **{district}** is not a qualifier district for this tournament."),
                 ephemeral=True,
             )
             return
@@ -448,10 +485,10 @@ class Qualifier(commands.Cog):
                 SELECT t.name AS team_name, qs.stars, qs.percent
                 FROM qualifier_scores qs
                 JOIN teams t ON qs.team_id = t.id
-                WHERE qs.district = $1
+                WHERE qs.district = $1 AND qs.tournament_id = $2
                 ORDER BY qs.stars DESC, qs.percent DESC
                 """,
-                district,
+                district, tournament['id']
             )
 
         if not rows:
@@ -472,7 +509,7 @@ class Qualifier(commands.Cog):
 
         description = "\n".join(lines) + f"\n\n**Avg — {avg_stars}⭐ {avg_pct}%** across {total} teams"
 
-        embed = success_embed(f"📊 {district} — Qualifier Rankings", description)
+        embed = success_embed(f"📊 District {district} — Qualifier Rankings", description)
         await interaction.followup.send(embed=embed)
 
     # ── /qualifier-toggle-public ──────────────────────────────────────────────

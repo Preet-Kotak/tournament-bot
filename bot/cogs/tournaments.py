@@ -312,7 +312,7 @@ class TournamentConfigureModal(discord.ui.Modal, title="Configure Tournament"):
     
     qualifier_districts = discord.ui.TextInput(
         label="Qualifier Districts (comma-separated 0-8)",
-        placeholder="e.g., 0,1,2,3,4,5 (any 6 districts from 0-8)",
+        placeholder="e.g., 0,1,2,3,4,5 (1-6 districts from 0-8)",
         default="0,1,2,3,4,5",
         max_length=30,
         required=False
@@ -354,10 +354,10 @@ class TournamentConfigureModal(discord.ui.Modal, title="Configure Tournament"):
                     if d.isdigit() and 0 <= int(d) <= 8:
                         qualifier_districts.append(int(d))
                 
-                # Validate: should have exactly 6 qualifier districts
-                if len(qualifier_districts) != 6:
+                # Validate: should have 1-6 qualifier districts
+                if len(qualifier_districts) < 1 or len(qualifier_districts) > 6:
                     await interaction.followup.send(
-                        embed=error_embed("Invalid Qualifier Districts", "Please provide exactly 6 qualifier districts (0-8)."),
+                        embed=error_embed("Invalid Qualifier Districts", "Please provide 1-6 qualifier districts (0-8)."),
                         ephemeral=True
                     )
                     return
@@ -501,18 +501,18 @@ class Tournaments(commands.Cog):
             )
             await interaction.followup.send(embed=embed, ephemeral=True)
             
-            # Log to admin channel
-            if ADMIN_LOG_CHANNEL_ID:
-                log_channel = interaction.guild.get_channel(ADMIN_LOG_CHANNEL_ID)
-                if log_channel:
-                    log_embed = admin_log_embed(
-                        "Tournament Status Changed",
-                        f"**{t['name']}** (`{t['initials']}`)\n"
-                        f"New Status: **{status.title()}**\n"
-                        f"Changed by: {interaction.user.mention}",
-                        color=discord.Color.blue()
-                    )
-                    await log_channel.send(embed=log_embed)
+            # Log to tournament-specific admin channel
+            from bot.utils.tournament_checks import get_tournament_admin_log_channel
+            log_channel = await get_tournament_admin_log_channel(tournament_id, interaction.guild)
+            if log_channel:
+                log_embed = admin_log_embed(
+                    "Tournament Status Changed",
+                    f"**{t['name']}** (`{t['initials']}`)\n"
+                    f"New Status: **{status.title()}**\n"
+                    f"Changed by: {interaction.user.mention}",
+                    color=discord.Color.blue()
+                )
+                await log_channel.send(embed=log_embed)
             
             log.info(f"Tournament {t['name']} status changed to {status} by {interaction.user.id}")
             
@@ -576,18 +576,18 @@ class Tournaments(commands.Cog):
         )
         await interaction.followup.send(embed=embed, ephemeral=True)
         
-        # Log to admin channel
-        if ADMIN_LOG_CHANNEL_ID:
-            log_channel = interaction.guild.get_channel(ADMIN_LOG_CHANNEL_ID)
-            if log_channel:
-                log_embed = admin_log_embed(
-                    "Tournament Admin Added",
-                    f"**{t['name']}** (`{t['initials']}`)\n"
-                    f"New Admin: {admin_member.mention}\n"
-                    f"Added by: {interaction.user.mention}",
-                    color=discord.Color.green()
-                )
-                await log_channel.send(embed=log_embed)
+        # Log to tournament-specific admin channel
+        from bot.utils.tournament_checks import get_tournament_admin_log_channel
+        log_channel = await get_tournament_admin_log_channel(tournament_id, interaction.guild)
+        if log_channel:
+            log_embed = admin_log_embed(
+                "Tournament Admin Added",
+                f"**{t['name']}** (`{t['initials']}`)\n"
+                f"New Admin: {admin_member.mention}\n"
+                f"Added by: {interaction.user.mention}",
+                color=discord.Color.green()
+            )
+            await log_channel.send(embed=log_embed)
         
         log.info(f"Admin {admin_id} added to tournament {t['name']} by {interaction.user.id}")
     

@@ -339,10 +339,14 @@ class Teams(commands.Cog):
         await self.process_team_approval(interaction, team_name)
 
     async def process_team_approval(self, interaction: discord.Interaction, team_name: str):
-        # Get active tournament
-        tournament = await get_active_tournament()
+        # Get tournament in registration or active status
+        async with connection.pool.acquire() as conn:
+            tournament = await conn.fetchrow(
+                "SELECT * FROM tournaments WHERE status IN ('registration', 'active') ORDER BY CASE WHEN status = 'registration' THEN 1 ELSE 2 END LIMIT 1"
+            )
+        
         if not tournament:
-            await interaction.followup.send(embed=error_embed("No Active Tournament", "There is no active tournament."))
+            await interaction.followup.send(embed=error_embed("No Active Tournament", "There is no tournament accepting teams."))
             return
         
         async with connection.pool.acquire() as conn:
